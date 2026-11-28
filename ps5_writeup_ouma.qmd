@@ -225,3 +225,55 @@ xgb_grid |> group_by(depth) |>
 ```
 
 **3.2.** The grid tries **3 × 2 × 2 = 12 combinations** of tree depth, learning rate, and number of trees. The combination chosen (lowest validation RMSE on 2013) is **depth = 2, learning rate = 0.3, and 100 trees**, with a validation RMSE of about 0.315. **Deeper trees do worse than shallow ones**: averaged over the other settings, the validation RMSE is about 0.336 for depth 2, 0.348 for depth 4, and 0.367 for depth 6, and the best depth-6 model (0.363) is worse than the best depth-2 and depth-4 models.
+
+### 3.3 The horse race
+
+```{r}
+#| eval: false
+test_dates  <- elec$Date[year(elec$Date) == 2014]
+refit_dates <- test_dates[seq(1, length(test_dates), by = 28)]
+elec_fc <- NULL
+for (k in seq_along(refit_dates)) {
+  start <- refit_dates[k]
+  end   <- if (k < length(refit_dates)) refit_dates[k + 1] - 1 else max(elec$Date)
+  train <- filter(elec, Date < start)
+  test  <- filter(elec, Date >= start, Date <= end)
+  m_lin  <- lm(Peak ~ Day + Holiday + Temp + Lag1 + Lag7, data = train)
+  m_quad <- lm(Peak ~ Day + Holiday + Temp + I(Temp^2) + Lag1 + Lag7, data = train)
+  m_rf   <- ranger(Peak ~ Day + Holiday + Temp + Lag1 + Lag7, data = train, seed = 422)
+  m_xgb  <- fit_xgb(train, best$depth, best$eta, best$rounds)
+  elec_fc <- bind_rows(elec_fc, tibble(
+    Date = test$Date, Actual = test$Peak, srw = test$Lag7,
+    linear = predict(m_lin, test), quadratic = predict(m_quad, test),
+    forest = predict(m_rf, test)$predictions,
+    boosting = predict(m_xgb, test[features])))
+}
+```
+
+```{r}
+elec_fc <- readRDS("results/elec_results.rds")$elec_fc
+
+elec_accuracy <- function(fc) {
+  fc |>
+    pivot_longer(-c(Date, Actual), names_to = "Model", values_to = "Forecast") |>
+    group_by(Model) |>
+    summarise(RMSE = sqrt(mean((Actual - Forecast)^2)),
+              MAE  = mean(abs(Actual - Forecast))) |>
+    arrange(RMSE)
+}
+elec_accuracy(elec_fc) |> knitr::kable(digits = 3)
+```
+
+**3.3a.** Ranked by RMSE (MAE gives the same ordering), the models are: (1) **boosting** (RMSE ≈ 0.318 GW), (2) **quadratic regression** (≈ 0.337), (3) **random forest** (≈ 0.341), (4) **linear regression** (≈ 0.489), and (5) **seasonal random walk** (≈ 0.862). The three models that allow temperature to have a curved, U-shaped effect are close together, while the linear regression is far behind because a straight line cannot fit both the heating and the air-conditioning sides of the U. The seasonal random walk ignores temperature entirely and is by far the worst. In class, for total daily demand, the tree-based methods and the quadratic regression also performed similarly and far better than the linear model; the same pattern holds for peak demand, with boosting narrowly ahead.
+
+```{r}
+pk <- max(elec$Peak[year(elec$Date) <= 2013])
+pk
+elec_fc |> filter(Actual > pk) |> knitr::kable(digits = 2)
+```
+
+**3.3b.** The largest peak in the 2012–2013 training data was about **8.90 GW**. In 2014, five days exceeded it: **14–17 January** (a four-day heat wave with maximum temperatures of 41–43°C) and **28 January**. On every one of these days, both tree-based models **under-forecast**: the random forest predicted only about 7.7–8.0 GW and boosting about 8.2–8.7 GW, below the previous record each time. Neither tree method forecast above 8.1 GW (forest) or 8.7 GW (boosting) on any day of 2014.
+
+This follows from how trees forecast. A tree's forecast is the **average of the training outcomes that fall in a leaf**, so it can never exceed the largest value seen in the training data. A random forest averages many such trees, and boosting adds up step functions fitted to the training data, so both are effectively capped near the training range: they **cannot extrapolate**. Once temperatures go beyond the hottest days in the training sample, the trees treat a 43°C day like the hottest day they have already seen. The quadratic regression has a parabola in temperature that keeps rising, so it extrapolates (and here overshoots).
+
+This matters for a **grid operator** because the costs of errors are **asymmetric**. Over-forecasting means paying for some generating capacity that goes unused. Under-forecasting on the hottest days means not having enough capacity on standby, which can cause **blackouts** exactly when demand, and the risk to health from heat, is highest. A model with the best average RMSE can still be the wrong choice if it systematically misses record days. On these days, the quadratic regression is the safer forecast.

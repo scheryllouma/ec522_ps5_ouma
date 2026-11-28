@@ -200,3 +200,47 @@ best
 
 # average validation RMSE by tree depth (helps answer "deeper vs shallow")
 xgb_grid |> group_by(depth) |> summarise(mean_rmse = mean(val_rmse), best_rmse = min(val_rmse))
+
+# ---- 3.3 The horse race ----
+test_dates  <- elec$Date[year(elec$Date) == 2014]
+refit_dates <- test_dates[seq(1, length(test_dates), by = 28)]   # refit every 28 days
+
+elec_fc <- NULL
+for (k in seq_along(refit_dates)) {
+  start <- refit_dates[k]
+  end   <- if (k < length(refit_dates)) refit_dates[k + 1] - 1 else max(elec$Date)
+  train <- filter(elec, Date < start)                     # everything before this block
+  test  <- filter(elec, Date >= start, Date <= end)       # the next 28 days
+  
+  m_lin  <- lm(Peak ~ Day + Holiday + Temp + Lag1 + Lag7, data = train)
+  m_quad <- lm(Peak ~ Day + Holiday + Temp + I(Temp^2) + Lag1 + Lag7, data = train)
+  m_rf   <- ranger(Peak ~ Day + Holiday + Temp + Lag1 + Lag7, data = train, seed = 422)
+  m_xgb  <- fit_xgb(train, best$depth, best$eta, best$rounds)
+  
+  elec_fc <- bind_rows(elec_fc, tibble(
+    Date = test$Date, Actual = test$Peak,
+    srw       = test$Lag7,
+    linear    = predict(m_lin, test),
+    quadratic = predict(m_quad, test),
+    forest    = predict(m_rf, test)$predictions,
+    boosting  = predict(m_xgb, test[features])))
+}
+
+elec_accuracy <- function(fc) {
+  fc |>
+    pivot_longer(-c(Date, Actual), names_to = "Model", values_to = "Forecast") |>
+    group_by(Model) |>
+    summarise(RMSE = sqrt(mean((Actual - Forecast)^2)),
+              MAE  = mean(abs(Actual - Forecast))) |>
+    arrange(RMSE)
+}
+elec_accuracy(elec_fc)
+
+# ---- 3.3b Record-breaking days ----
+max(elec$Peak[year(elec$Date) <= 2013])
+elec_fc |> filter(Actual > max(elec$Peak[year(elec$Date) <= 2013]))
+
+# extra: the highest forecast each tree model made all year
+max(elec_fc$forest); max(elec_fc$boosting)
+
+saveRDS(list(xgb_grid = xgb_grid, elec_fc = elec_fc), "results/elec_results.rds")

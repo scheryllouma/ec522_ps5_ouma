@@ -2224,6 +2224,7 @@ vertical-align: -.125em;
   <ul class="collapse">
   <li><a href="#the-data-1" id="toc-the-data-1" class="nav-link" data-scroll-target="#the-data-1">3.1 The data</a></li>
   <li><a href="#tuning-boosting" id="toc-tuning-boosting" class="nav-link" data-scroll-target="#tuning-boosting">3.2 Tuning boosting</a></li>
+  <li><a href="#the-horse-race-1" id="toc-the-horse-race-1" class="nav-link" data-scroll-target="#the-horse-race-1">3.3 The horse race</a></li>
   </ul></li>
   </ul>
 </nav>
@@ -2829,6 +2830,154 @@ alternative hypothesis: two.sided</code></pre>
 </div>
 </div>
 <p><strong>3.2.</strong> The grid tries <strong>3 × 2 × 2 = 12 combinations</strong> of tree depth, learning rate, and number of trees. The combination chosen (lowest validation RMSE on 2013) is <strong>depth = 2, learning rate = 0.3, and 100 trees</strong>, with a validation RMSE of about 0.315. <strong>Deeper trees do worse than shallow ones</strong>: averaged over the other settings, the validation RMSE is about 0.336 for depth 2, 0.348 for depth 4, and 0.367 for depth 6, and the best depth-6 model (0.363) is worse than the best depth-2 and depth-4 models.</p>
+</section>
+<section id="the-horse-race-1" class="level3">
+<h3 class="anchored" data-anchor-id="the-horse-race-1">3.3 The horse race</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>test_dates  <span class="ot">&lt;-</span> elec<span class="sc">$</span>Date[<span class="fu">year</span>(elec<span class="sc">$</span>Date) <span class="sc">==</span> <span class="dv">2014</span>]</span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>refit_dates <span class="ot">&lt;-</span> test_dates[<span class="fu">seq</span>(<span class="dv">1</span>, <span class="fu">length</span>(test_dates), <span class="at">by =</span> <span class="dv">28</span>)]</span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>elec_fc <span class="ot">&lt;-</span> <span class="cn">NULL</span></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> (k <span class="cf">in</span> <span class="fu">seq_along</span>(refit_dates)) {</span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>  start <span class="ot">&lt;-</span> refit_dates[k]</span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>  end   <span class="ot">&lt;-</span> <span class="cf">if</span> (k <span class="sc">&lt;</span> <span class="fu">length</span>(refit_dates)) refit_dates[k <span class="sc">+</span> <span class="dv">1</span>] <span class="sc">-</span> <span class="dv">1</span> <span class="cf">else</span> <span class="fu">max</span>(elec<span class="sc">$</span>Date)</span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a>  train <span class="ot">&lt;-</span> <span class="fu">filter</span>(elec, Date <span class="sc">&lt;</span> start)</span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a>  test  <span class="ot">&lt;-</span> <span class="fu">filter</span>(elec, Date <span class="sc">&gt;=</span> start, Date <span class="sc">&lt;=</span> end)</span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a>  m_lin  <span class="ot">&lt;-</span> <span class="fu">lm</span>(Peak <span class="sc">~</span> Day <span class="sc">+</span> Holiday <span class="sc">+</span> Temp <span class="sc">+</span> Lag1 <span class="sc">+</span> Lag7, <span class="at">data =</span> train)</span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a>  m_quad <span class="ot">&lt;-</span> <span class="fu">lm</span>(Peak <span class="sc">~</span> Day <span class="sc">+</span> Holiday <span class="sc">+</span> Temp <span class="sc">+</span> <span class="fu">I</span>(Temp<span class="sc">^</span><span class="dv">2</span>) <span class="sc">+</span> Lag1 <span class="sc">+</span> Lag7, <span class="at">data =</span> train)</span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a>  m_rf   <span class="ot">&lt;-</span> <span class="fu">ranger</span>(Peak <span class="sc">~</span> Day <span class="sc">+</span> Holiday <span class="sc">+</span> Temp <span class="sc">+</span> Lag1 <span class="sc">+</span> Lag7, <span class="at">data =</span> train, <span class="at">seed =</span> <span class="dv">422</span>)</span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a>  m_xgb  <span class="ot">&lt;-</span> <span class="fu">fit_xgb</span>(train, best<span class="sc">$</span>depth, best<span class="sc">$</span>eta, best<span class="sc">$</span>rounds)</span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a>  elec_fc <span class="ot">&lt;-</span> <span class="fu">bind_rows</span>(elec_fc, <span class="fu">tibble</span>(</span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">Date =</span> test<span class="sc">$</span>Date, <span class="at">Actual =</span> test<span class="sc">$</span>Peak, <span class="at">srw =</span> test<span class="sc">$</span>Lag7,</span>
+<span id="cb25-15"><a href="#cb25-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">linear =</span> <span class="fu">predict</span>(m_lin, test), <span class="at">quadratic =</span> <span class="fu">predict</span>(m_quad, test),</span>
+<span id="cb25-16"><a href="#cb25-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">forest =</span> <span class="fu">predict</span>(m_rf, test)<span class="sc">$</span>predictions,</span>
+<span id="cb25-17"><a href="#cb25-17" aria-hidden="true" tabindex="-1"></a>    <span class="at">boosting =</span> <span class="fu">predict</span>(m_xgb, test[features])))</span>
+<span id="cb25-18"><a href="#cb25-18" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb26"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>elec_fc <span class="ot">&lt;-</span> <span class="fu">readRDS</span>(<span class="st">&quot;results/elec_results.rds&quot;</span>)<span class="sc">$</span>elec_fc</span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a>elec_accuracy <span class="ot">&lt;-</span> <span class="cf">function</span>(fc) {</span>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a>  fc <span class="sc">|&gt;</span></span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a>    <span class="fu">pivot_longer</span>(<span class="sc">-</span><span class="fu">c</span>(Date, Actual), <span class="at">names_to =</span> <span class="st">&quot;Model&quot;</span>, <span class="at">values_to =</span> <span class="st">&quot;Forecast&quot;</span>) <span class="sc">|&gt;</span></span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">group_by</span>(Model) <span class="sc">|&gt;</span></span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a>    <span class="fu">summarise</span>(<span class="at">RMSE =</span> <span class="fu">sqrt</span>(<span class="fu">mean</span>((Actual <span class="sc">-</span> Forecast)<span class="sc">^</span><span class="dv">2</span>)),</span>
+<span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a>              <span class="at">MAE  =</span> <span class="fu">mean</span>(<span class="fu">abs</span>(Actual <span class="sc">-</span> Forecast))) <span class="sc">|&gt;</span></span>
+<span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">arrange</span>(RMSE)</span>
+<span id="cb26-10"><a href="#cb26-10" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb26-11"><a href="#cb26-11" aria-hidden="true" tabindex="-1"></a><span class="fu">elec_accuracy</span>(elec_fc) <span class="sc">|&gt;</span> knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Model</th>
+<th style="text-align: right;">RMSE</th>
+<th style="text-align: right;">MAE</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">boosting</td>
+<td style="text-align: right;">0.318</td>
+<td style="text-align: right;">0.217</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">quadratic</td>
+<td style="text-align: right;">0.337</td>
+<td style="text-align: right;">0.226</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">forest</td>
+<td style="text-align: right;">0.341</td>
+<td style="text-align: right;">0.228</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">linear</td>
+<td style="text-align: right;">0.489</td>
+<td style="text-align: right;">0.336</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">srw</td>
+<td style="text-align: right;">0.862</td>
+<td style="text-align: right;">0.497</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<p><strong>3.3a.</strong> Ranked by RMSE (MAE gives the same ordering), the models are: (1) <strong>boosting</strong> (RMSE ≈ 0.318 GW), (2) <strong>quadratic regression</strong> (≈ 0.337), (3) <strong>random forest</strong> (≈ 0.341), (4) <strong>linear regression</strong> (≈ 0.489), and (5) <strong>seasonal random walk</strong> (≈ 0.862). The three models that allow temperature to have a curved, U-shaped effect are close together, while the linear regression is far behind because a straight line cannot fit both the heating and the air-conditioning sides of the U. The seasonal random walk ignores temperature entirely and is by far the worst. In class, for total daily demand, the tree-based methods and the quadratic regression also performed similarly and far better than the linear model; the same pattern holds for peak demand, with boosting narrowly ahead.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>pk <span class="ot">&lt;-</span> <span class="fu">max</span>(elec<span class="sc">$</span>Peak[<span class="fu">year</span>(elec<span class="sc">$</span>Date) <span class="sc">&lt;=</span> <span class="dv">2013</span>])</span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a>pk</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 8.897406</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>elec_fc <span class="sc">|&gt;</span> <span class="fu">filter</span>(Actual <span class="sc">&gt;</span> pk) <span class="sc">|&gt;</span> knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Date</th>
+<th style="text-align: right;">Actual</th>
+<th style="text-align: right;">srw</th>
+<th style="text-align: right;">linear</th>
+<th style="text-align: right;">quadratic</th>
+<th style="text-align: right;">forest</th>
+<th style="text-align: right;">boosting</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">2014-01-14</td>
+<td style="text-align: right;">9.11</td>
+<td style="text-align: right;">4.60</td>
+<td style="text-align: right;">7.05</td>
+<td style="text-align: right;">9.72</td>
+<td style="text-align: right;">7.67</td>
+<td style="text-align: right;">8.68</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">2014-01-15</td>
+<td style="text-align: right;">9.18</td>
+<td style="text-align: right;">5.00</td>
+<td style="text-align: right;">8.37</td>
+<td style="text-align: right;">10.21</td>
+<td style="text-align: right;">7.93</td>
+<td style="text-align: right;">8.34</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">2014-01-16</td>
+<td style="text-align: right;">9.35</td>
+<td style="text-align: right;">5.97</td>
+<td style="text-align: right;">8.60</td>
+<td style="text-align: right;">10.90</td>
+<td style="text-align: right;">7.93</td>
+<td style="text-align: right;">8.37</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">2014-01-17</td>
+<td style="text-align: right;">9.28</td>
+<td style="text-align: right;">7.04</td>
+<td style="text-align: right;">8.64</td>
+<td style="text-align: right;">10.87</td>
+<td style="text-align: right;">7.88</td>
+<td style="text-align: right;">8.19</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">2014-01-28</td>
+<td style="text-align: right;">9.22</td>
+<td style="text-align: right;">5.25</td>
+<td style="text-align: right;">6.78</td>
+<td style="text-align: right;">9.22</td>
+<td style="text-align: right;">8.03</td>
+<td style="text-align: right;">8.52</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<p><strong>3.3b.</strong> The largest peak in the 2012–2013 training data was about <strong>8.90 GW</strong>. In 2014, five days exceeded it: <strong>14–17 January</strong> (a four-day heat wave with maximum temperatures of 41–43°C) and <strong>28 January</strong>. On every one of these days, both tree-based models <strong>under-forecast</strong>: the random forest predicted only about 7.7–8.0 GW and boosting about 8.2–8.7 GW, below the previous record each time. Neither tree method forecast above 8.1 GW (forest) or 8.7 GW (boosting) on any day of 2014.</p>
+<p>This follows from how trees forecast. A tree’s forecast is the <strong>average of the training outcomes that fall in a leaf</strong>, so it can never exceed the largest value seen in the training data. A random forest averages many such trees, and boosting adds up step functions fitted to the training data, so both are effectively capped near the training range: they <strong>cannot extrapolate</strong>. Once temperatures go beyond the hottest days in the training sample, the trees treat a 43°C day like the hottest day they have already seen. The quadratic regression has a parabola in temperature that keeps rising, so it extrapolates (and here overshoots).</p>
+<p>This matters for a <strong>grid operator</strong> because the costs of errors are <strong>asymmetric</strong>. Over-forecasting means paying for some generating capacity that goes unused. Under-forecasting on the hottest days means not having enough capacity on standby, which can cause <strong>blackouts</strong> exactly when demand, and the risk to health from heat, is highest. A model with the best average RMSE can still be the wrong choice if it systematically misses record days. On these days, the quadratic regression is the safer forecast.</p>
 </section>
 </section>
 
