@@ -277,3 +277,41 @@ elec_fc |> filter(Actual > pk) |> knitr::kable(digits = 2)
 This follows from how trees forecast. A tree's forecast is the **average of the training outcomes that fall in a leaf**, so it can never exceed the largest value seen in the training data. A random forest averages many such trees, and boosting adds up step functions fitted to the training data, so both are effectively capped near the training range: they **cannot extrapolate**. Once temperatures go beyond the hottest days in the training sample, the trees treat a 43°C day like the hottest day they have already seen. The quadratic regression has a parabola in temperature that keeps rising, so it extrapolates (and here overshoots).
 
 This matters for a **grid operator** because the costs of errors are **asymmetric**. Over-forecasting means paying for some generating capacity that goes unused. Under-forecasting on the hottest days means not having enough capacity on standby, which can cause **blackouts** exactly when demand, and the risk to health from heat, is highest. A model with the best average RMSE can still be the wrong choice if it systematically misses record days. On these days, the quadratic regression is the safer forecast.
+
+### 3.4 Feature engineering: yesterday's temperature
+
+```{r}
+#| eval: false
+features2 <- c(features, "TempLag1")
+elec_fc2 <- NULL
+for (k in seq_along(refit_dates)) {
+  start <- refit_dates[k]
+  end   <- if (k < length(refit_dates)) refit_dates[k + 1] - 1 else max(elec$Date)
+  train <- filter(elec, Date < start)
+  test  <- filter(elec, Date >= start, Date <= end)
+  m_quad2 <- lm(Peak ~ Day + Holiday + Temp + I(Temp^2) + TempLag1 + I(TempLag1^2) +
+                  Lag1 + Lag7, data = train)
+  m_xgb2  <- xgboost(x = train[features2], y = train$Peak, nrounds = best$rounds,
+                     max_depth = best$depth, learning_rate = best$eta,
+                     nthreads = 1, seed = 422)
+  elec_fc2 <- bind_rows(elec_fc2, tibble(
+    Date = test$Date, Actual = test$Peak,
+    quadratic_templag = predict(m_quad2, test),
+    boosting_templag  = predict(m_xgb2, test[features2])))
+}
+```
+
+```{r}
+elec_fc2 <- readRDS("results/elec_fc2.rds")
+elec_accuracy(elec_fc2) |> knitr::kable(digits = 3)
+
+old <- elec_accuracy(elec_fc)  |> filter(Model %in% c("quadratic", "boosting"))
+new <- elec_accuracy(elec_fc2) |> mutate(Model = str_remove(Model, "_templag"))
+left_join(old, new, by = "Model", suffix = c("_before", "_after")) |>
+  mutate(pct_improvement = 100 * (1 - RMSE_after / RMSE_before)) |>
+  knitr::kable(digits = 3)
+```
+
+**3.4.** Adding yesterday's maximum temperature helps **both** models, but it helps the **quadratic regression much more**: its RMSE falls from about 0.337 to about 0.272 (roughly a **19% improvement**), while boosting's RMSE falls only from about 0.318 to about 0.300 (roughly a 5.5% improvement). The **quadratic regression with yesterday's temperature is now the best model overall**, beating boosting both with and without the new feature.
+
+This suggests that **building better features can matter more than choosing a fancier model**. In 3.3, switching from the quadratic regression to boosting reduced the RMSE by only about 0.02 GW. Adding a single, economically motivated feature (heat builds up in buildings during a heat wave, so air conditioners work harder on the second and third hot day in a row) reduced the regression's RMSE by about 0.065 GW. Thinking carefully about the economics and physics of the problem, and giving the model the right information, paid off more than switching to a more flexible algorithm. A simple model with good features beat a complex model with weaker ones.
