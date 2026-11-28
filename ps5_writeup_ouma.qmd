@@ -170,3 +170,30 @@ readRDS("results/penalized_race.rds") |> knitr::kable(digits = 4)
 **2.5.** For housing starts, the **lasso (RMSE 0.0761) essentially ties the AR(1) (RMSE 0.0765)**, while **ridge does much worse (RMSE 0.102, about 33% higher than the AR(1))**. This is the opposite of the unemployment results, where ridge beat the AR(1).
 
 The difference comes from whether the problem is sparse or dense. Log housing starts are very persistent, so **one predictor, this month's value of HOUST, does almost all the work**: the AR(1) places a coefficient of about 0.93 on it. This is a **sparse** problem. Ridge regression handles it poorly because its penalty is on the *squared* size of the coefficients, which makes one large coefficient very costly and many small ones cheap. Ridge therefore shrinks the coefficient on HOUST far toward zero (to roughly 0.11 over 1960–1989) and spreads the weight across many correlated housing series (permits and regional starts), while also keeping small, noisy weights on every irrelevant series, since it never sets any coefficient exactly to zero. Its forecasts do not stay close enough to the current level of housing starts. The lasso's absolute-value penalty instead allows it to **drop** the irrelevant series entirely and give large weights to the few that matter (mainly HOUST and building permits), so it can essentially reproduce the AR(1) forecast. The AR(1) gets the right answer directly by using only that one predictor. Unemployment changes, by contrast, are closer to a **dense** problem: many labor-market, production, and financial series each carry a little information, which is exactly the setting where ridge's "keep everything, shrink a little" approach works well.
+
+## Peak Electricity Demand
+
+### 3.1 The data
+
+```{r}
+elec <- vic_elec |>
+  index_by(Date = as_date(Time)) |>
+  summarise(Peak = max(Demand) / 1e3,
+            Temp = max(Temperature),
+            Holiday = any(Holiday)) |>
+  mutate(Day = wday(Date, label = TRUE),
+         Lag1 = lag(Peak, 1),
+         Lag7 = lag(Peak, 7),
+         TempLag1 = lag(Temp, 1)) |>
+  filter(!is.na(Lag7)) |>
+  as_tibble()
+
+ggplot(elec, aes(Temp, Peak)) +
+  geom_point(alpha = 0.4) +
+  labs(title = "Daily Peak Electricity Demand vs. Maximum Temperature, Victoria 2012-2014",
+       x = "Daily maximum temperature (degrees C)",
+       y = "Peak half-hourly demand (GW)") +
+  theme_minimal()
+```
+
+**3.1b.** The relationship is **U-shaped, closer to a "hockey stick"**. Peak demand is lowest on mild days, with maximum temperatures of around 20–22°C. As days get colder, peak demand rises because households and businesses turn on **heating**. As days get hotter, peak demand rises even more steeply because of **air conditioning**. The hot side of the U is much steeper and more spread out: days above 40°C push peak demand above 9 GW, compared with roughly 6–7 GW on the coldest days. This reflects Victoria's climate of mild winters and very hot summer heat waves, when air conditioners across the state switch on at the same time in the late afternoon. The vertical spread at any given temperature comes from other factors, such as weekdays versus weekends, holidays, and how many hot days in a row there have been. Because the relationship is strongly nonlinear, a model that is linear in temperature will forecast poorly.

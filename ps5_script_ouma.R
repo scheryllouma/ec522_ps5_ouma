@@ -148,3 +148,30 @@ race_houst  <- penalized_race("HOUST")
 race_unrate
 race_houst
 saveRDS(bind_rows(race_unrate, race_houst), "results/penalized_race.rds")
+
+# =====================================================
+# Part 3 – Trees, Forests, and Boosting: Peak Electricity Demand
+# =====================================================
+
+# ---- 3.1a Build the daily dataset ----
+elec <- vic_elec |>
+  index_by(Date = as_date(Time)) |>
+  summarise(Peak = max(Demand) / 1e3,       # peak half-hourly demand (GW)
+            Temp = max(Temperature),        # daily max temperature (C)
+            Holiday = any(Holiday)) |>
+  mutate(Day = wday(Date, label = TRUE),    # day of the week
+         Lag1 = lag(Peak, 1),               # yesterday's peak
+         Lag7 = lag(Peak, 7),               # peak one week ago
+         TempLag1 = lag(Temp, 1)) |>        # yesterday's max temperature
+  filter(!is.na(Lag7)) |>
+  as_tibble()
+
+elec
+
+# ---- 3.1b Scatter plot ----
+ggplot(elec, aes(Temp, Peak)) +
+  geom_point(alpha = 0.4) +
+  labs(title = "Daily Peak Electricity Demand vs. Maximum Temperature, Victoria 2012-2014",
+       x = "Daily maximum temperature (degrees C)",
+       y = "Peak half-hourly demand (GW)") +
+  theme_minimal()
