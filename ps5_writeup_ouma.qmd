@@ -1,0 +1,53 @@
+---
+title: "Problem Set 5"
+author: "Scheryll Ouma"
+date: today
+format:
+  html:
+    toc: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+**GitHub repo:** <https://github.com/scheryllouma/ec522_ps5_ouma>
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(fpp3)
+library(glmnet)
+library(ranger)
+library(xgboost)
+library(pROC)
+```
+
+## Penalized Regression
+
+### 2.1 The data
+
+```{r}
+fm <- read_csv("data/fredmd_transformed.csv", show_col_types = FALSE)
+dim(fm)
+
+fm_u <- fm |>
+  mutate(y_next = lead(UNRATE)) |>
+  filter(!is.na(y_next))
+
+X <- fm_u |> select(-date, -y_next) |> as.matrix()
+y <- fm_u$y_next
+
+train <- fm_u$date < as.Date("1979-12-01")
+val   <- fm_u$date >= as.Date("1979-12-01") & fm_u$date < as.Date("1989-12-01")
+
+X_train <- X[train, ]; y_train <- y[train]
+X_val   <- X[val, ];   y_val   <- y[val]
+
+tibble(Sample = c("Training (1960-1979)", "Validation (1980-1989)"),
+       Months = c(length(y_train), length(y_val)),
+       Mean   = c(mean(y_train), mean(y_val))) |>
+  knitr::kable(digits = 4)
+```
+
+**2.1b.** Both means are very close to zero (about +0.0025 percentage points per month in the training sample and −0.005 in the validation sample). This is expected because the target is a monthly *change* in the unemployment rate, and increases and decreases largely cancel out over time. The signs still say something about the level. Over the 237 training months, the average change adds up to about +0.6 points, so unemployment ended the 1960s–70s higher than it began, consistent with the stagflation and recessions of the 1970s. Over the 120 validation months, the average change adds up to about −0.6 points, so unemployment ended the 1980s lower than it began, despite rising to nearly 11% in the 1981–82 recession.
