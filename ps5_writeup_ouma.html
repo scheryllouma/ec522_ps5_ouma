@@ -2216,6 +2216,7 @@ vertical-align: -.125em;
   <ul class="collapse">
   <li><a href="#the-data" id="toc-the-data" class="nav-link" data-scroll-target="#the-data">2.1 The data</a></li>
   <li><a href="#choosing-λ-on-the-validation-sample" id="toc-choosing-λ-on-the-validation-sample" class="nav-link" data-scroll-target="#choosing-λ-on-the-validation-sample">2.2 Choosing λ on the validation sample</a></li>
+  <li><a href="#which-variables-does-the-lasso-select" id="toc-which-variables-does-the-lasso-select" class="nav-link" data-scroll-target="#which-variables-does-the-lasso-select">2.3 Which variables does the lasso select?</a></li>
   </ul></li>
   </ul>
 </nav>
@@ -2352,6 +2353,166 @@ vertical-align: -.125em;
 <p><strong>2.2.</strong> The validation sample chooses λ ≈ 0.0126 for the lasso and λ ≈ 0.287 for ridge regression; both reach a minimum validation RMSE of about 0.18.</p>
 <p>When λ is <strong>very large</strong>, the penalty pushes every slope coefficient to zero (exactly zero for the lasso), so the model simply forecasts the training-sample mean every month. This is why the lasso line is completely flat on the right side of the plot, at an RMSE of about 0.207, which is the same as forecasting with the mean; ridge approaches that value more gradually. This end forecasts poorly because of <strong>bias (underfitting)</strong>: the model throws away all the information in the 121 predictors.</p>
 <p>When λ is <strong>very small</strong>, there is almost no penalty, so the model is close to OLS with 121 predictors estimated on only 237 months. It fits noise in the training sample that does not carry over to the 1980s. This end forecasts poorly because of <strong>variance (overfitting)</strong>; ridge is hurt most, with an RMSE of about 0.224, worse than simply forecasting the mean. The chosen λ in the middle balances these two problems: enough penalty to stop overfitting, but not so much that useful information is discarded.</p>
+</section>
+<section id="which-variables-does-the-lasso-select" class="level3">
+<h3 class="anchored" data-anchor-id="which-variables-does-the-lasso-select">2.3 Which variables does the lasso select?</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>first <span class="ot">&lt;-</span> fm_u<span class="sc">$</span>date <span class="sc">&lt;</span> <span class="fu">as.Date</span>(<span class="st">&quot;1989-12-01&quot;</span>)</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>b <span class="ot">&lt;-</span> <span class="fu">coef</span>(<span class="fu">glmnet</span>(X[first, ], y[first], <span class="at">alpha =</span> <span class="dv">1</span>, <span class="at">lambda =</span> grid), <span class="at">s =</span> lam_lasso)</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>kept <span class="ot">&lt;-</span> <span class="fu">tibble</span>(<span class="at">series =</span> <span class="fu">rownames</span>(b), <span class="at">beta =</span> b[, <span class="dv">1</span>]) <span class="sc">|&gt;</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(series <span class="sc">!=</span> <span class="st">&quot;(Intercept)&quot;</span>, beta <span class="sc">!=</span> <span class="dv">0</span>) <span class="sc">|&gt;</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(<span class="fu">desc</span>(<span class="fu">abs</span>(beta)))</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>kept <span class="sc">|&gt;</span> knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">4</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">series</th>
+<th style="text-align: right;">beta</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">USTPU</td>
+<td style="text-align: right;">-0.0961</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">NDMANEMP</td>
+<td style="text-align: right;">-0.0490</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">IPMAT</td>
+<td style="text-align: right;">-0.0276</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">HOUSTW</td>
+<td style="text-align: right;">-0.0235</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">CUSR0000SAS</td>
+<td style="text-align: right;">0.0223</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">DPCERA3M086SBEA</td>
+<td style="text-align: right;">-0.0136</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">MANEMP</td>
+<td style="text-align: right;">-0.0103</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">BUSINVx</td>
+<td style="text-align: right;">0.0086</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">PERMITS</td>
+<td style="text-align: right;">-0.0075</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">UEMPLT5</td>
+<td style="text-align: right;">-0.0069</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">CPIULFSL</td>
+<td style="text-align: right;">0.0054</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">T10YFFM</td>
+<td style="text-align: right;">-0.0053</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">TB3SMFFM</td>
+<td style="text-align: right;">-0.0043</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">CUSR0000SAD</td>
+<td style="text-align: right;">-0.0035</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">CES2000000008</td>
+<td style="text-align: right;">-0.0034</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">CLAIMSx</td>
+<td style="text-align: right;">0.0011</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">USWTRADE</td>
+<td style="text-align: right;">-0.0008</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">DTCTHFNM</td>
+<td style="text-align: right;">0.0006</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">HWI</td>
+<td style="text-align: right;">-0.0004</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="fu">nrow</span>(kept)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 19</code></pre>
+</div>
+</div>
+<p><strong>2.3.</strong> Estimated on 1960–1989 at the chosen λ, the lasso keeps <strong>19 of the 121 series</strong>. The five with the largest coefficients (in absolute value) are:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Series</th>
+<th>Description (FRED-MD appendix)</th>
+<th>tcode / transformation</th>
+<th>β</th>
+<th>Sign sensible?</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>USTPU</td>
+<td>All Employees: Trade, Transportation &amp; Utilities</td>
+<td>5: Δlog (job growth)</td>
+<td>−0.096</td>
+<td>Yes: faster job growth this month → unemployment falls next month</td>
+</tr>
+<tr class="even">
+<td>NDMANEMP</td>
+<td>All Employees: Nondurable goods</td>
+<td>5: Δlog (job growth)</td>
+<td>−0.049</td>
+<td>Yes: same logic for manufacturing jobs</td>
+</tr>
+<tr class="odd">
+<td>IPMAT</td>
+<td>IP: Materials</td>
+<td>5: Δlog (output growth)</td>
+<td>−0.028</td>
+<td>Yes: rising production → firms hire → unemployment falls (Okun’s law)</td>
+</tr>
+<tr class="even">
+<td>HOUSTW</td>
+<td>Housing Starts, West</td>
+<td>4: log level</td>
+<td>−0.024</td>
+<td>Yes: housing is a leading indicator; more building means more construction jobs and a stronger economy</td>
+</tr>
+<tr class="odd">
+<td>CUSR0000SAS</td>
+<td>CPI: Services</td>
+<td>6: Δ²log (change in services inflation)</td>
+<td>+0.022</td>
+<td>Less clear: accelerating inflation may signal an overheating economy and future Fed tightening, which raises unemployment; but this is the weakest story and may partly reflect noise</td>
+</tr>
+</tbody>
+</table>
+<p>The first four signs make clear economic sense: good news this month about jobs, production, and housing predicts a <em>fall</em> in unemployment next month. <strong>UNRATE itself is not among the selected series.</strong> When predictors are highly correlated, the lasso tends to keep one and drop the rest. The information in this month’s change in unemployment is already captured by the employment-growth series (USTPU, NDMANEMP, MANEMP) and by initial claims and short-term unemployment (CLAIMSx, UEMPLT5), which are also selected.</p>
 </section>
 </section>
 

@@ -58,3 +58,13 @@ ggplot(validation, aes(lambda, rmse, color = method)) +
 lam_lasso <- grid[which.min(validation$rmse[validation$method == "Lasso"])]
 lam_ridge <- grid[which.min(validation$rmse[validation$method == "Ridge"])]
 c(lasso = lam_lasso, ridge = lam_ridge)
+
+# ---- 2.3 Which variables does the lasso select? ----
+first <- fm_u$date < as.Date("1989-12-01")      # training + validation: 1960-1989
+b <- coef(glmnet(X[first, ], y[first], alpha = 1, lambda = grid), s = lam_lasso)
+
+kept <- tibble(series = rownames(b), beta = b[, 1]) |>
+  filter(series != "(Intercept)", beta != 0) |>    # drop intercept and zeroed-out series
+  arrange(desc(abs(beta)))                           # biggest effects first
+kept
+nrow(kept)

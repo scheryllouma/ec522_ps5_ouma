@@ -82,3 +82,27 @@ c(lasso = lam_lasso, ridge = lam_ridge)
 When λ is **very large**, the penalty pushes every slope coefficient to zero (exactly zero for the lasso), so the model simply forecasts the training-sample mean every month. This is why the lasso line is completely flat on the right side of the plot, at an RMSE of about 0.207, which is the same as forecasting with the mean; ridge approaches that value more gradually. This end forecasts poorly because of **bias (underfitting)**: the model throws away all the information in the 121 predictors.
 
 When λ is **very small**, there is almost no penalty, so the model is close to OLS with 121 predictors estimated on only 237 months. It fits noise in the training sample that does not carry over to the 1980s. This end forecasts poorly because of **variance (overfitting)**; ridge is hurt most, with an RMSE of about 0.224, worse than simply forecasting the mean. The chosen λ in the middle balances these two problems: enough penalty to stop overfitting, but not so much that useful information is discarded.
+
+### 2.3 Which variables does the lasso select?
+
+```{r}
+first <- fm_u$date < as.Date("1989-12-01")
+b <- coef(glmnet(X[first, ], y[first], alpha = 1, lambda = grid), s = lam_lasso)
+kept <- tibble(series = rownames(b), beta = b[, 1]) |>
+  filter(series != "(Intercept)", beta != 0) |>
+  arrange(desc(abs(beta)))
+kept |> knitr::kable(digits = 4)
+nrow(kept)
+```
+
+**2.3.** Estimated on 1960–1989 at the chosen λ, the lasso keeps **19 of the 121 series**. The five with the largest coefficients (in absolute value) are:
+
+| Series | Description (FRED-MD appendix) | tcode / transformation | β | Sign sensible? |
+|---|---|---|---|---|
+| USTPU | All Employees: Trade, Transportation & Utilities | 5: Δlog (job growth) | −0.096 | Yes: faster job growth this month → unemployment falls next month |
+| NDMANEMP | All Employees: Nondurable goods | 5: Δlog (job growth) | −0.049 | Yes: same logic for manufacturing jobs |
+| IPMAT | IP: Materials | 5: Δlog (output growth) | −0.028 | Yes: rising production → firms hire → unemployment falls (Okun's law) |
+| HOUSTW | Housing Starts, West | 4: log level | −0.024 | Yes: housing is a leading indicator; more building means more construction jobs and a stronger economy |
+| CUSR0000SAS | CPI: Services | 6: Δ²log (change in services inflation) | +0.022 | Less clear: accelerating inflation may signal an overheating economy and future Fed tightening, which raises unemployment; but this is the weakest story and may partly reflect noise |
+
+The first four signs make clear economic sense: good news this month about jobs, production, and housing predicts a *fall* in unemployment next month. **UNRATE itself is not among the selected series.** When predictors are highly correlated, the lasso tends to keep one and drop the rest. The information in this month's change in unemployment is already captured by the employment-growth series (USTPU, NDMANEMP, MANEMP) and by initial claims and short-term unemployment (CLAIMSx, UEMPLT5), which are also selected.
