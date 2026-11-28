@@ -106,3 +106,67 @@ nrow(kept)
 | CUSR0000SAS | CPI: Services | 6: Δ²log (change in services inflation) | +0.022 | Less clear: accelerating inflation may signal an overheating economy and future Fed tightening, which raises unemployment; but this is the weakest story and may partly reflect noise |
 
 The first four signs make clear economic sense: good news this month about jobs, production, and housing predicts a *fall* in unemployment next month. **UNRATE itself is not among the selected series.** When predictors are highly correlated, the lasso tends to keep one and drop the rest. The information in this month's change in unemployment is already captured by the employment-growth series (USTPU, NDMANEMP, MANEMP) and by initial claims and short-term unemployment (CLAIMSx, UEMPLT5), which are also selected.
+
+### 2.4 The horse race
+
+```{r}
+#| eval: false
+# Slow loop: shown here, results loaded from results/unrate_race.rds below
+origins <- which(fm_u$date >= as.Date("1989-12-01"))
+own <- X[, "UNRATE"]
+e_ar <- e_ridge <- e_lasso <- n_kept <- numeric(length(origins))
+for (j in seq_along(origins)) {
+  T <- origins[j]
+  tr <- 1:(T - 1)
+  e_ar[j] <- y[T] - sum(coef(lm(y[tr] ~ own[tr])) * c(1, own[T]))
+  f_r <- glmnet(X[tr, ], y[tr], alpha = 0, lambda = grid)
+  f_l <- glmnet(X[tr, ], y[tr], alpha = 1, lambda = grid)
+  e_ridge[j] <- y[T] - predict(f_r, X[T, ], s = lam_ridge)
+  e_lasso[j] <- y[T] - predict(f_l, X[T, ], s = lam_lasso)
+  n_kept[j] <- sum(coef(f_l, s = lam_lasso)[-1] != 0)
+}
+```
+
+```{r}
+ur <- readRDS("results/unrate_race.rds")
+length(ur$e_ar)   # number of forecasts
+ur$unrate_results |>
+  mutate(`% RMSE reduction vs AR(1)` = 100 * (1 - RMSE / RMSE[Model == "AR(1)"])) |>
+  knitr::kable(digits = 3)
+```
+
+**2.4a.** The horse race contains **360 forecasts** (every month from January 1990 to December 2019). The **lasso forecasts best** on both measures (RMSE 0.136, MAE 0.107), followed by ridge (RMSE 0.144) and the AR(1) (RMSE 0.152). The lasso reduces the RMSE by about **11%** relative to the AR(1); ridge reduces it by about 5%.
+
+```{r}
+forecast::dm.test(ur$e_ar, ur$e_lasso, h = 1, power = 2)
+```
+
+**2.4b.** The DM statistic is about 3.80 with a p-value of about 0.0002, so we **reject the null hypothesis** that the AR(1) and the lasso are equally accurate at any conventional significance level. The positive statistic means the AR(1) has the larger squared-error loss. The lasso's improvement is therefore statistically significant, not just luck in this particular sample.
+
+```{r}
+ggplot(ur$nk, aes(date, n_kept)) +
+  geom_line() +
+  labs(title = "Number of series kept by the lasso in each training sample",
+       x = "Forecast origin", y = "Number of series kept") +
+  theme_minimal()
+summary(ur$nk$n_kept)
+```
+
+**2.4c.** The lasso keeps a model of roughly the same size throughout, but the number is not constant. It ranges from 15 to 24 series (median 18), rises to about 22–24 in the late 1990s, and drifts down to about 15 by 2019. A stable *count*, however, does not mean the same series are chosen each time. Because many FRED-MD series are highly correlated (for example, several employment or housing measures), small changes in the training sample can make the lasso swap one series for a close substitute. The lasso's selection is therefore only moderately stable: there is a core of important labor-market, production, and interest-rate series, with the remaining slots rotating among similar variables. We should be cautious about giving economic meaning to any single selected variable.
+
+### 2.5 Sparse vs. dense: housing starts
+
+```{r}
+#| eval: false
+# penalized_race() is defined in the script; results loaded below
+penalized_race("UNRATE")
+penalized_race("HOUST")
+```
+
+```{r}
+readRDS("results/penalized_race.rds") |> knitr::kable(digits = 4)
+```
+
+**2.5.** For housing starts, the **lasso (RMSE 0.0761) essentially ties the AR(1) (RMSE 0.0765)**, while **ridge does much worse (RMSE 0.102, about 33% higher than the AR(1))**. This is the opposite of the unemployment results, where ridge beat the AR(1).
+
+The difference comes from whether the problem is sparse or dense. Log housing starts are very persistent, so **one predictor, this month's value of HOUST, does almost all the work**: the AR(1) places a coefficient of about 0.93 on it. This is a **sparse** problem. Ridge regression handles it poorly because its penalty is on the *squared* size of the coefficients, which makes one large coefficient very costly and many small ones cheap. Ridge therefore shrinks the coefficient on HOUST far toward zero (to roughly 0.11 over 1960–1989) and spreads the weight across many correlated housing series (permits and regional starts), while also keeping small, noisy weights on every irrelevant series, since it never sets any coefficient exactly to zero. Its forecasts do not stay close enough to the current level of housing starts. The lasso's absolute-value penalty instead allows it to **drop** the irrelevant series entirely and give large weights to the few that matter (mainly HOUST and building permits), so it can essentially reproduce the AR(1) forecast. The AR(1) gets the right answer directly by using only that one predictor. Unemployment changes, by contrast, are closer to a **dense** problem: many labor-market, production, and financial series each carry a little information, which is exactly the setting where ridge's "keep everything, shrink a little" approach works well.
