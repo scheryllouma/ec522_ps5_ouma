@@ -197,3 +197,31 @@ ggplot(elec, aes(Temp, Peak)) +
 ```
 
 **3.1b.** The relationship is **U-shaped, closer to a "hockey stick"**. Peak demand is lowest on mild days, with maximum temperatures of around 20–22°C. As days get colder, peak demand rises because households and businesses turn on **heating**. As days get hotter, peak demand rises even more steeply because of **air conditioning**. The hot side of the U is much steeper and more spread out: days above 40°C push peak demand above 9 GW, compared with roughly 6–7 GW on the coldest days. This reflects Victoria's climate of mild winters and very hot summer heat waves, when air conditioners across the state switch on at the same time in the late afternoon. The vertical spread at any given temperature comes from other factors, such as weekdays versus weekends, holidays, and how many hot days in a row there have been. Because the relationship is strongly nonlinear, a model that is linear in temperature will forecast poorly.
+
+### 3.2 Tuning boosting
+
+```{r}
+features <- c("Day", "Holiday", "Temp", "Lag1", "Lag7")
+fit_xgb <- function(d, depth, eta, rounds) {
+  xgboost(x = d[features], y = d$Peak, nrounds = rounds, max_depth = depth,
+          learning_rate = eta, nthreads = 1, seed = 422)
+}
+tr <- filter(elec, year(Date) == 2012)
+va <- filter(elec, year(Date) == 2013)
+
+xgb_grid <- expand_grid(depth = c(2, 4, 6), eta = c(0.05, 0.3), rounds = c(100, 500))
+xgb_grid$val_rmse <- NA
+for (i in 1:nrow(xgb_grid)) {
+  m <- fit_xgb(tr, xgb_grid$depth[i], xgb_grid$eta[i], xgb_grid$rounds[i])
+  xgb_grid$val_rmse[i] <- sqrt(mean((va$Peak - predict(m, va[features]))^2))
+}
+xgb_grid <- arrange(xgb_grid, val_rmse)
+best <- xgb_grid[1, ]
+
+xgb_grid |> knitr::kable(digits = 3)
+xgb_grid |> group_by(depth) |>
+  summarise(mean_val_rmse = mean(val_rmse), best_val_rmse = min(val_rmse)) |>
+  knitr::kable(digits = 3)
+```
+
+**3.2.** The grid tries **3 × 2 × 2 = 12 combinations** of tree depth, learning rate, and number of trees. The combination chosen (lowest validation RMSE on 2013) is **depth = 2, learning rate = 0.3, and 100 trees**, with a validation RMSE of about 0.315. **Deeper trees do worse than shallow ones**: averaged over the other settings, the validation RMSE is about 0.336 for depth 2, 0.348 for depth 4, and 0.367 for depth 6, and the best depth-6 model (0.363) is worse than the best depth-2 and depth-4 models.

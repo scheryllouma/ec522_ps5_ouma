@@ -175,3 +175,28 @@ ggplot(elec, aes(Temp, Peak)) +
        x = "Daily maximum temperature (degrees C)",
        y = "Peak half-hourly demand (GW)") +
   theme_minimal()
+
+# ---- 3.2 Tune boosting on a validation sample ----
+features <- c("Day", "Holiday", "Temp", "Lag1", "Lag7")
+
+fit_xgb <- function(d, depth, eta, rounds) {
+  xgboost(x = d[features], y = d$Peak, nrounds = rounds, max_depth = depth,
+          learning_rate = eta, nthreads = 1, seed = 422)
+}
+
+tr <- filter(elec, year(Date) == 2012)   # train on 2012
+va <- filter(elec, year(Date) == 2013)   # validate on 2013
+
+xgb_grid <- expand_grid(depth = c(2, 4, 6), eta = c(0.05, 0.3), rounds = c(100, 500))
+xgb_grid$val_rmse <- NA
+for (i in 1:nrow(xgb_grid)) {
+  m <- fit_xgb(tr, xgb_grid$depth[i], xgb_grid$eta[i], xgb_grid$rounds[i])
+  xgb_grid$val_rmse[i] <- sqrt(mean((va$Peak - predict(m, va[features]))^2))
+}
+xgb_grid <- arrange(xgb_grid, val_rmse)
+xgb_grid
+best <- xgb_grid[1, ]
+best
+
+# average validation RMSE by tree depth (helps answer "deeper vs shallow")
+xgb_grid |> group_by(depth) |> summarise(mean_rmse = mean(val_rmse), best_rmse = min(val_rmse))

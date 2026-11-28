@@ -2223,6 +2223,7 @@ vertical-align: -.125em;
   <li><a href="#peak-electricity-demand" id="toc-peak-electricity-demand" class="nav-link" data-scroll-target="#peak-electricity-demand">Peak Electricity Demand</a>
   <ul class="collapse">
   <li><a href="#the-data-1" id="toc-the-data-1" class="nav-link" data-scroll-target="#the-data-1">3.1 The data</a></li>
+  <li><a href="#tuning-boosting" id="toc-tuning-boosting" class="nav-link" data-scroll-target="#tuning-boosting">3.2 Tuning boosting</a></li>
   </ul></li>
   </ul>
 </nav>
@@ -2687,6 +2688,147 @@ alternative hypothesis: two.sided</code></pre>
 </div>
 </div>
 <p><strong>3.1b.</strong> The relationship is <strong>U-shaped, closer to a “hockey stick”</strong>. Peak demand is lowest on mild days, with maximum temperatures of around 20–22°C. As days get colder, peak demand rises because households and businesses turn on <strong>heating</strong>. As days get hotter, peak demand rises even more steeply because of <strong>air conditioning</strong>. The hot side of the U is much steeper and more spread out: days above 40°C push peak demand above 9 GW, compared with roughly 6–7 GW on the coldest days. This reflects Victoria’s climate of mild winters and very hot summer heat waves, when air conditioners across the state switch on at the same time in the late afternoon. The vertical spread at any given temperature comes from other factors, such as weekdays versus weekends, holidays, and how many hot days in a row there have been. Because the relationship is strongly nonlinear, a model that is linear in temperature will forecast poorly.</p>
+</section>
+<section id="tuning-boosting" class="level3">
+<h3 class="anchored" data-anchor-id="tuning-boosting">3.2 Tuning boosting</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>features <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;Day&quot;</span>, <span class="st">&quot;Holiday&quot;</span>, <span class="st">&quot;Temp&quot;</span>, <span class="st">&quot;Lag1&quot;</span>, <span class="st">&quot;Lag7&quot;</span>)</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>fit_xgb <span class="ot">&lt;-</span> <span class="cf">function</span>(d, depth, eta, rounds) {</span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">xgboost</span>(<span class="at">x =</span> d[features], <span class="at">y =</span> d<span class="sc">$</span>Peak, <span class="at">nrounds =</span> rounds, <span class="at">max_depth =</span> depth,</span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>          <span class="at">learning_rate =</span> eta, <span class="at">nthreads =</span> <span class="dv">1</span>, <span class="at">seed =</span> <span class="dv">422</span>)</span>
+<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a>tr <span class="ot">&lt;-</span> <span class="fu">filter</span>(elec, <span class="fu">year</span>(Date) <span class="sc">==</span> <span class="dv">2012</span>)</span>
+<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a>va <span class="ot">&lt;-</span> <span class="fu">filter</span>(elec, <span class="fu">year</span>(Date) <span class="sc">==</span> <span class="dv">2013</span>)</span>
+<span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a>xgb_grid <span class="ot">&lt;-</span> <span class="fu">expand_grid</span>(<span class="at">depth =</span> <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">4</span>, <span class="dv">6</span>), <span class="at">eta =</span> <span class="fu">c</span>(<span class="fl">0.05</span>, <span class="fl">0.3</span>), <span class="at">rounds =</span> <span class="fu">c</span>(<span class="dv">100</span>, <span class="dv">500</span>))</span>
+<span id="cb23-10"><a href="#cb23-10" aria-hidden="true" tabindex="-1"></a>xgb_grid<span class="sc">$</span>val_rmse <span class="ot">&lt;-</span> <span class="cn">NA</span></span>
+<span id="cb23-11"><a href="#cb23-11" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> (i <span class="cf">in</span> <span class="dv">1</span><span class="sc">:</span><span class="fu">nrow</span>(xgb_grid)) {</span>
+<span id="cb23-12"><a href="#cb23-12" aria-hidden="true" tabindex="-1"></a>  m <span class="ot">&lt;-</span> <span class="fu">fit_xgb</span>(tr, xgb_grid<span class="sc">$</span>depth[i], xgb_grid<span class="sc">$</span>eta[i], xgb_grid<span class="sc">$</span>rounds[i])</span>
+<span id="cb23-13"><a href="#cb23-13" aria-hidden="true" tabindex="-1"></a>  xgb_grid<span class="sc">$</span>val_rmse[i] <span class="ot">&lt;-</span> <span class="fu">sqrt</span>(<span class="fu">mean</span>((va<span class="sc">$</span>Peak <span class="sc">-</span> <span class="fu">predict</span>(m, va[features]))<span class="sc">^</span><span class="dv">2</span>))</span>
+<span id="cb23-14"><a href="#cb23-14" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb23-15"><a href="#cb23-15" aria-hidden="true" tabindex="-1"></a>xgb_grid <span class="ot">&lt;-</span> <span class="fu">arrange</span>(xgb_grid, val_rmse)</span>
+<span id="cb23-16"><a href="#cb23-16" aria-hidden="true" tabindex="-1"></a>best <span class="ot">&lt;-</span> xgb_grid[<span class="dv">1</span>, ]</span>
+<span id="cb23-17"><a href="#cb23-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-18"><a href="#cb23-18" aria-hidden="true" tabindex="-1"></a>xgb_grid <span class="sc">|&gt;</span> knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: right;">depth</th>
+<th style="text-align: right;">eta</th>
+<th style="text-align: right;">rounds</th>
+<th style="text-align: right;">val_rmse</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0.30</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">0.315</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: right;">0.320</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0.30</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">0.342</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0.30</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: right;">0.344</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0.30</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: right;">0.345</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: right;">0.351</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">0.355</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: right;">0.363</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">0.365</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">0.365</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">0.30</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">0.369</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">0.30</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: right;">0.369</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>xgb_grid <span class="sc">|&gt;</span> <span class="fu">group_by</span>(depth) <span class="sc">|&gt;</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">mean_val_rmse =</span> <span class="fu">mean</span>(val_rmse), <span class="at">best_val_rmse =</span> <span class="fu">min</span>(val_rmse)) <span class="sc">|&gt;</span></span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: right;">depth</th>
+<th style="text-align: right;">mean_val_rmse</th>
+<th style="text-align: right;">best_val_rmse</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0.336</td>
+<td style="text-align: right;">0.315</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0.348</td>
+<td style="text-align: right;">0.342</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">0.367</td>
+<td style="text-align: right;">0.363</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<p><strong>3.2.</strong> The grid tries <strong>3 × 2 × 2 = 12 combinations</strong> of tree depth, learning rate, and number of trees. The combination chosen (lowest validation RMSE on 2013) is <strong>depth = 2, learning rate = 0.3, and 100 trees</strong>, with a validation RMSE of about 0.315. <strong>Deeper trees do worse than shallow ones</strong>: averaged over the other settings, the validation RMSE is about 0.336 for depth 2, 0.348 for depth 4, and 0.367 for depth 6, and the best depth-6 model (0.363) is worse than the best depth-2 and depth-4 models.</p>
 </section>
 </section>
 
