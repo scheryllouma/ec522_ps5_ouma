@@ -315,3 +315,40 @@ left_join(old, new, by = "Model", suffix = c("_before", "_after")) |>
 **3.4.** Adding yesterday's maximum temperature helps **both** models, but it helps the **quadratic regression much more**: its RMSE falls from about 0.337 to about 0.272 (roughly a **19% improvement**), while boosting's RMSE falls only from about 0.318 to about 0.300 (roughly a 5.5% improvement). The **quadratic regression with yesterday's temperature is now the best model overall**, beating boosting both with and without the new feature.
 
 This suggests that **building better features can matter more than choosing a fancier model**. In 3.3, switching from the quadratic regression to boosting reduced the RMSE by only about 0.02 GW. Adding a single, economically motivated feature (heat builds up in buildings during a heat wave, so air conditioners work harder on the second and third hot day in a row) reduced the regression's RMSE by about 0.065 GW. Thinking carefully about the economics and physics of the problem, and giving the model the right information, paid off more than switching to a more flexible algorithm. A simple model with good features beat a complex model with weaker ones.
+
+## Forecasting Recessions
+
+### 4.1–4.2 Data and horse race
+
+**4.1.** I downloaded four monthly series from FRED: the NBER recession indicator (USREC, equal to 1 in recession months), the 10-year Treasury yield (GS10), the 3-month Treasury bill rate (TB3MS), and the unemployment rate (UNRATE). The API key was set in the Console so that it does not appear in any file in this public repository, and the merged data were saved to `data/recession_data.csv`, which this write-up reads directly.
+
+**4.2.** From these series I built two predictors: the **term spread** (GS10 − TB3MS) and the **three-month change in the unemployment rate**. The target is whether the economy is in a recession *h* months later. Using an expanding-window time-series cross-validation, starting at a forecast origin of December 1979, I estimated five models at each origin: a benchmark that forecasts the share of recession months in the training sample, a logit with the term spread, a logit with the unemployment change, a logit with both, and a random forest classifier with both. At each origin the training sample only includes months whose outcome *h* months later was already known (`train <- d[1:(o - h), ]`), so no future information is used. I ran the race for a short horizon (h = 3) and a long horizon (h = 12); because each run takes about a minute, the results were saved in the script and are loaded here from `results/`.
+
+```{r}
+rec_raw   <- read_csv("data/recession_data.csv", show_col_types = FALSE)
+rec_fc_3  <- readRDS("results/rec_fc_3.rds")
+rec_fc_12 <- readRDS("results/rec_fc_12.rds")
+
+score <- function(fc) {
+  fc |>
+    pivot_longer(bench:forest, names_to = "Model", values_to = "p") |>
+    group_by(Model) |>
+    summarise(Brier = mean((y - p)^2),
+              AUC = as.numeric(auc(y, p, quiet = TRUE)))
+}
+```
+
+### 4.3 Brier scores and AUC
+
+```{r}
+score(rec_fc_3)  |> arrange(Brier) |> knitr::kable(digits = 3, caption = "Horizon h = 3 months")
+score(rec_fc_12) |> arrange(Brier) |> knitr::kable(digits = 3, caption = "Horizon h = 12 months")
+```
+
+**4.3a.** At the **short horizon (h = 3)**, the **unemployment change** is the best predictor: the logit with the 3-month change in unemployment has the lowest Brier score (0.082) and the highest AUC (0.884). At the **long horizon (h = 12)**, the **term spread** is best: the logit with the term spread has the lowest Brier score (0.084) and the highest AUC (0.815). **Neither predictor beats the benchmark's Brier score at both horizons.** The term spread is *worse* than the benchmark at h = 3 (0.098 vs. 0.097), and the unemployment change is *worse* than the benchmark at h = 12 (0.094 vs. 0.092). Each predictor is only useful at its own horizon. Combining them (logit_both) is close to the best model at each horizon but never the best, because the extra, uninformative predictor adds estimation noise.
+
+The economic explanation is that the two variables measure different things. The **term spread is a leading indicator**: when the Fed raises short-term rates above long-term rates (an inverted yield curve), monetary policy is tight and markets expect a slowdown and future rate cuts. Because monetary policy affects the economy with long lags, this signal shows up about a year ahead and says little about the next few months. The **change in unemployment is a coincident indicator**: unemployment begins rising when firms start laying off workers, which happens right around the start of a recession (the same idea as the Sahm rule). It is therefore very informative about whether the economy will be in a recession three months from now, but the current state of the labor market says little about conditions a year later. The best predictor changes with the horizon because one variable looks ahead, while the other describes what is happening now.
+
+**4.3b.** The random forest does **worse than the best logit model at both horizons**. At h = 3, its Brier score (0.091) is worse than the unemployment logit (0.082) and the combined logit (0.085), and its AUC (0.825) is well below the unemployment logit's (0.884). At h = 12, the forest has the **worst Brier score of all five models (0.094), worse even than the benchmark (0.092)**, even though it uses the same two predictors as the combined logit.
+
+A flexible machine learning model struggles here because there are **very few recessions to learn from**. The sample since 1954 contains only about ten recessions, and at the first forecast origin (December 1979) the training data contain only about five. Recession months are a small share of all months, and months within the same recession are highly correlated, so they are not independent pieces of information. The forest has to learn the shape of the relationship from the data, and with so few events it ends up fitting the particular features of individual past recessions (overfitting) and produces noisy probabilities. The logit instead imposes a simple, smooth, monotone relationship (a more inverted yield curve, or a larger rise in unemployment, means a higher probability of recession), and this sensible structure is very valuable when data are scarce. Trees also cannot extrapolate beyond the values seen in training (as we saw in Part 3), which matters for unusual episodes such as the record jump in unemployment in 2020.

@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 <meta name="author" content="Scheryll Ouma">
-<meta name="dcterms.date" content="2026-11-28">
+<meta name="dcterms.date" content="2026-12-01">
 
 <title>Problem Set 5</title>
 <style>
@@ -2227,6 +2227,11 @@ vertical-align: -.125em;
   <li><a href="#the-horse-race-1" id="toc-the-horse-race-1" class="nav-link" data-scroll-target="#the-horse-race-1">3.3 The horse race</a></li>
   <li><a href="#feature-engineering-yesterdays-temperature" id="toc-feature-engineering-yesterdays-temperature" class="nav-link" data-scroll-target="#feature-engineering-yesterdays-temperature">3.4 Feature engineering: yesterday’s temperature</a></li>
   </ul></li>
+  <li><a href="#forecasting-recessions" id="toc-forecasting-recessions" class="nav-link" data-scroll-target="#forecasting-recessions">Forecasting Recessions</a>
+  <ul class="collapse">
+  <li><a href="#data-and-horse-race" id="toc-data-and-horse-race" class="nav-link" data-scroll-target="#data-and-horse-race">4.1–4.2 Data and horse race</a></li>
+  <li><a href="#brier-scores-and-auc" id="toc-brier-scores-and-auc" class="nav-link" data-scroll-target="#brier-scores-and-auc">4.3 Brier scores and AUC</a></li>
+  </ul></li>
   </ul>
 </nav>
 </div>
@@ -2251,7 +2256,7 @@ vertical-align: -.125em;
     <div>
     <div class="quarto-title-meta-heading">Published</div>
     <div class="quarto-title-meta-contents">
-      <p class="date">November 28, 2026</p>
+      <p class="date">December 1, 2026</p>
     </div>
   </div>
   
@@ -3075,6 +3080,116 @@ alternative hypothesis: two.sided</code></pre>
 </div>
 <p><strong>3.4.</strong> Adding yesterday’s maximum temperature helps <strong>both</strong> models, but it helps the <strong>quadratic regression much more</strong>: its RMSE falls from about 0.337 to about 0.272 (roughly a <strong>19% improvement</strong>), while boosting’s RMSE falls only from about 0.318 to about 0.300 (roughly a 5.5% improvement). The <strong>quadratic regression with yesterday’s temperature is now the best model overall</strong>, beating boosting both with and without the new feature.</p>
 <p>This suggests that <strong>building better features can matter more than choosing a fancier model</strong>. In 3.3, switching from the quadratic regression to boosting reduced the RMSE by only about 0.02 GW. Adding a single, economically motivated feature (heat builds up in buildings during a heat wave, so air conditioners work harder on the second and third hot day in a row) reduced the regression’s RMSE by about 0.065 GW. Thinking carefully about the economics and physics of the problem, and giving the model the right information, paid off more than switching to a more flexible algorithm. A simple model with good features beat a complex model with weaker ones.</p>
+</section>
+</section>
+<section id="forecasting-recessions" class="level2">
+<h2 class="anchored" data-anchor-id="forecasting-recessions">Forecasting Recessions</h2>
+<section id="data-and-horse-race" class="level3">
+<h3 class="anchored" data-anchor-id="data-and-horse-race">4.1–4.2 Data and horse race</h3>
+<p><strong>4.1.</strong> I downloaded four monthly series from FRED: the NBER recession indicator (USREC, equal to 1 in recession months), the 10-year Treasury yield (GS10), the 3-month Treasury bill rate (TB3MS), and the unemployment rate (UNRATE). The API key was set in the Console so that it does not appear in any file in this public repository, and the merged data were saved to <code>data/recession_data.csv</code>, which this write-up reads directly.</p>
+<p><strong>4.2.</strong> From these series I built two predictors: the <strong>term spread</strong> (GS10 − TB3MS) and the <strong>three-month change in the unemployment rate</strong>. The target is whether the economy is in a recession <em>h</em> months later. Using an expanding-window time-series cross-validation, starting at a forecast origin of December 1979, I estimated five models at each origin: a benchmark that forecasts the share of recession months in the training sample, a logit with the term spread, a logit with the unemployment change, a logit with both, and a random forest classifier with both. At each origin the training sample only includes months whose outcome <em>h</em> months later was already known (<code>train &lt;- d[1:(o - h), ]</code>), so no future information is used. I ran the race for a short horizon (h = 3) and a long horizon (h = 12); because each run takes about a minute, the results were saved in the script and are loaded here from <code>results/</code>.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb33"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>rec_raw   <span class="ot">&lt;-</span> <span class="fu">read_csv</span>(<span class="st">&quot;data/recession_data.csv&quot;</span>, <span class="at">show_col_types =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>rec_fc_3  <span class="ot">&lt;-</span> <span class="fu">readRDS</span>(<span class="st">&quot;results/rec_fc_3.rds&quot;</span>)</span>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>rec_fc_12 <span class="ot">&lt;-</span> <span class="fu">readRDS</span>(<span class="st">&quot;results/rec_fc_12.rds&quot;</span>)</span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>score <span class="ot">&lt;-</span> <span class="cf">function</span>(fc) {</span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>  fc <span class="sc">|&gt;</span></span>
+<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>    <span class="fu">pivot_longer</span>(bench<span class="sc">:</span>forest, <span class="at">names_to =</span> <span class="st">&quot;Model&quot;</span>, <span class="at">values_to =</span> <span class="st">&quot;p&quot;</span>) <span class="sc">|&gt;</span></span>
+<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">group_by</span>(Model) <span class="sc">|&gt;</span></span>
+<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">summarise</span>(<span class="at">Brier =</span> <span class="fu">mean</span>((y <span class="sc">-</span> p)<span class="sc">^</span><span class="dv">2</span>),</span>
+<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a>              <span class="at">AUC =</span> <span class="fu">as.numeric</span>(<span class="fu">auc</span>(y, p, <span class="at">quiet =</span> <span class="cn">TRUE</span>)))</span>
+<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</section>
+<section id="brier-scores-and-auc" class="level3">
+<h3 class="anchored" data-anchor-id="brier-scores-and-auc">4.3 Brier scores and AUC</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb34"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="fu">score</span>(rec_fc_3)  <span class="sc">|&gt;</span> <span class="fu">arrange</span>(Brier) <span class="sc">|&gt;</span> knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>, <span class="at">caption =</span> <span class="st">&quot;Horizon h = 3 months&quot;</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<caption>Horizon h = 3 months</caption>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Model</th>
+<th style="text-align: right;">Brier</th>
+<th style="text-align: right;">AUC</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">logit_unemp</td>
+<td style="text-align: right;">0.082</td>
+<td style="text-align: right;">0.884</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">logit_both</td>
+<td style="text-align: right;">0.085</td>
+<td style="text-align: right;">0.823</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">forest</td>
+<td style="text-align: right;">0.091</td>
+<td style="text-align: right;">0.825</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">bench</td>
+<td style="text-align: right;">0.096</td>
+<td style="text-align: right;">0.558</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">logit_term</td>
+<td style="text-align: right;">0.098</td>
+<td style="text-align: right;">0.554</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb35"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="fu">score</span>(rec_fc_12) <span class="sc">|&gt;</span> <span class="fu">arrange</span>(Brier) <span class="sc">|&gt;</span> knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>, <span class="at">caption =</span> <span class="st">&quot;Horizon h = 12 months&quot;</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<caption>Horizon h = 12 months</caption>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Model</th>
+<th style="text-align: right;">Brier</th>
+<th style="text-align: right;">AUC</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">logit_term</td>
+<td style="text-align: right;">0.084</td>
+<td style="text-align: right;">0.815</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">logit_both</td>
+<td style="text-align: right;">0.086</td>
+<td style="text-align: right;">0.790</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">bench</td>
+<td style="text-align: right;">0.092</td>
+<td style="text-align: right;">0.565</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">logit_unemp</td>
+<td style="text-align: right;">0.094</td>
+<td style="text-align: right;">0.600</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">forest</td>
+<td style="text-align: right;">0.094</td>
+<td style="text-align: right;">0.757</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<p><strong>4.3a.</strong> At the <strong>short horizon (h = 3)</strong>, the <strong>unemployment change</strong> is the best predictor: the logit with the 3-month change in unemployment has the lowest Brier score (0.082) and the highest AUC (0.884). At the <strong>long horizon (h = 12)</strong>, the <strong>term spread</strong> is best: the logit with the term spread has the lowest Brier score (0.084) and the highest AUC (0.815). <strong>Neither predictor beats the benchmark’s Brier score at both horizons.</strong> The term spread is <em>worse</em> than the benchmark at h = 3 (0.098 vs. 0.097), and the unemployment change is <em>worse</em> than the benchmark at h = 12 (0.094 vs. 0.092). Each predictor is only useful at its own horizon. Combining them (logit_both) is close to the best model at each horizon but never the best, because the extra, uninformative predictor adds estimation noise.</p>
+<p>The economic explanation is that the two variables measure different things. The <strong>term spread is a leading indicator</strong>: when the Fed raises short-term rates above long-term rates (an inverted yield curve), monetary policy is tight and markets expect a slowdown and future rate cuts. Because monetary policy affects the economy with long lags, this signal shows up about a year ahead and says little about the next few months. The <strong>change in unemployment is a coincident indicator</strong>: unemployment begins rising when firms start laying off workers, which happens right around the start of a recession (the same idea as the Sahm rule). It is therefore very informative about whether the economy will be in a recession three months from now, but the current state of the labor market says little about conditions a year later. The best predictor changes with the horizon because one variable looks ahead, while the other describes what is happening now.</p>
+<p><strong>4.3b.</strong> The random forest does <strong>worse than the best logit model at both horizons</strong>. At h = 3, its Brier score (0.091) is worse than the unemployment logit (0.082) and the combined logit (0.085), and its AUC (0.825) is well below the unemployment logit’s (0.884). At h = 12, the forest has the <strong>worst Brier score of all five models (0.094), worse even than the benchmark (0.092)</strong>, even though it uses the same two predictors as the combined logit.</p>
+<p>A flexible machine learning model struggles here because there are <strong>very few recessions to learn from</strong>. The sample since 1954 contains only about ten recessions, and at the first forecast origin (December 1979) the training data contain only about five. Recession months are a small share of all months, and months within the same recession are highly correlated, so they are not independent pieces of information. The forest has to learn the shape of the relationship from the data, and with so few events it ends up fitting the particular features of individual past recessions (overfitting) and produces noisy probabilities. The logit instead imposes a simple, smooth, monotone relationship (a more inverted yield curve, or a larger rise in unemployment, means a higher probability of recession), and this sensible structure is very valuable when data are scarce. Trees also cannot extrapolate beyond the values seen in training (as we saw in Part 3), which matters for unusual episodes such as the record jump in unemployment in 2020.</p>
 </section>
 </section>
 
