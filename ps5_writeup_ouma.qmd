@@ -352,3 +352,56 @@ The economic explanation is that the two variables measure different things. The
 **4.3b.** The random forest does **worse than the best logit model at both horizons**. At h = 3, its Brier score (0.091) is worse than the unemployment logit (0.082) and the combined logit (0.085), and its AUC (0.825) is well below the unemployment logit's (0.884). At h = 12, the forest has the **worst Brier score of all five models (0.094), worse even than the benchmark (0.092)**, even though it uses the same two predictors as the combined logit.
 
 A flexible machine learning model struggles here because there are **very few recessions to learn from**. The sample since 1954 contains only about ten recessions, and at the first forecast origin (December 1979) the training data contain only about five. Recession months are a small share of all months, and months within the same recession are highly correlated, so they are not independent pieces of information. The forest has to learn the shape of the relationship from the data, and with so few events it ends up fitting the particular features of individual past recessions (overfitting) and produces noisy probabilities. The logit instead imposes a simple, smooth, monotone relationship (a more inverted yield curve, or a larger rise in unemployment, means a higher probability of recession), and this sensible structure is very valuable when data are scarce. Trees also cannot extrapolate beyond the values seen in training (as we saw in Part 3), which matters for unusual episodes such as the record jump in unemployment in 2020.
+
+### 4.4 A closer look at the short horizon
+
+```{r}
+rec_fc_3 |>
+  ggplot(aes(target)) +
+  geom_area(aes(y = y), fill = "grey85") +
+  geom_line(aes(y = logit_unemp), color = "#D55E00") +
+  labs(title = "Probability of Recession in Three Months, Logit with Unemployment Change",
+       x = "Month being forecast", y = "Probability") +
+  theme_minimal()
+```
+
+**4.4a.** The forecast does **not** give useful warning before recessions begin; it mostly **rises once a recession is already under way**, and often peaks near the end of the recession or after it has ended. Before the 1980, 1990–91, 2001, and 2007–09 recessions, the probability stays in its normal range of about 0.1–0.2. In 1980 it spikes to about 0.6 only at the very end of the recession; in 1981–82 it climbs to about 0.4 during the recession and peaks at about 0.55 at its end; in 1990–91 and 2001 it peaks at about 0.4 near or after the end of the recession and stays elevated into the recovery; and in 2007–09 it remains below 0.2 at the start, rising only in late 2008 and peaking at about 0.86 in mid-2009, close to the recession's end. The most extreme case is 2020, where the probability jumps to nearly 1.0 just *after* the very short February–April 2020 recession had already ended. This pattern occurs because unemployment responds with a lag: firms first cut hours and hiring, layoffs show up in the unemployment rate only once the downturn is under way, and unemployment often keeps rising for several months into the recovery. The calibration table below confirms this: of the 24 months with a forecast above 40%, only about 42% were actually recession months.
+
+For a policymaker who wants to **prevent** recessions, this is a serious limitation. Monetary and fiscal policy affect the economy with lags of several months to more than a year, so by the time this forecast signals a high probability of recession, it is too late to stop the recession from happening. Policy can only try to shorten it or soften it. The forecast is more useful as a **real-time recognition tool**: it can confirm that a recession has begun much sooner than the NBER, which announces recession dates many months after the fact. A policymaker trying to act preventively should instead rely on leading indicators such as the term spread, and use the unemployment-based forecast as confirmation.
+
+```{r}
+roc_3 <- roc(rec_fc_3$y, rec_fc_3$logit_unemp, quiet = TRUE)
+plot(roc_3, legacy.axes = TRUE)
+
+rec_fc_3 |>
+  mutate(bin = cut(logit_unemp, c(0, 0.1, 0.2, 0.4, 1))) |>
+  group_by(bin) |>
+  summarise(months = n(),
+            avg_forecast = mean(logit_unemp),
+            share_recession = mean(y)) |>
+  knitr::kable(digits = 3)
+```
+
+**4.4b.** The ROC curve bows well toward the top-left corner, far above the 45-degree line, which matches the high AUC of 0.884: the model is good at **ranking** months, giving recession months higher probabilities than non-recession months. However, the forecasts are **not well calibrated**, meaning the probability levels themselves are not always accurate. Comparing the average forecast with the share of months that were actually recessions in each group:
+
+- **0–10%:** the average forecast is 6.9%, but only 0.4% of these 255 months were recessions, so the forecasts are **too high**.
+- **10–20%:** the average forecast is 13.4% and 11.8% of these 212 months were recessions; this group is **reasonably well calibrated** (slightly too high).
+- **20–40%:** the average forecast is 27.8%, but 44.7% of these 47 months were recessions, so the forecasts are **too low**.
+- **40–100%:** the average forecast is 60.9%, but only 41.7% of these 24 months were recessions, so the forecasts are **too high**.
+
+The highest forecasts are too high largely because unemployment often keeps rising after a recession has ended (and jumped sharply just after the very short 2020 recession), so the model gives high probabilities to months that are already in recovery. Middle-range forecasts are too low because the model is slow to respond in the early and middle months of recessions, when unemployment has only started to rise.
+
+```{r}
+rec_fc_3 |>
+  summarise(TPR = mean(logit_unemp[y == 1] > 0.25),
+            FPR = mean(logit_unemp[y == 0] > 0.25)) |>
+  knitr::kable(digits = 3)
+```
+
+**4.4c.** The **true positive rate is 0.491**: of all the months that turned out to be recession months, the rule would have told the manufacturer to cut back production in about 49% of them. In other words, the manufacturer would be prepared for about half of recession months and would **miss** the other half, being caught with too much production. The **false positive rate is 0.058**: of all the months that were not recessions, the rule would have told the manufacturer to cut back in about 6% of them. These are **false alarms**, in which the manufacturer gives up production and sales unnecessarily.
+
+If a missed recession is much more costly for the manufacturer than a false alarm, it should **lower** the 25% threshold. A lower threshold means cutting back at a smaller sign of danger, which raises the true positive rate (fewer missed recessions) at the cost of a higher false positive rate (more false alarms). Since misses are the expensive mistake, accepting more cheap false alarms in exchange for catching more recessions is a good trade. In terms of the ROC curve, lowering the threshold moves the manufacturer up and to the right along the curve.
+
+## Reflection
+
+Looking across the problem set, machine learning didn't win as often as I expected. The lasso did beat the AR(1) for unemployment, cutting the RMSE by about 11%, and the DM test showed that the gain was significant. But for housing starts it only matched the AR(1), and ridge did clearly worse. For peak electricity demand, boosting came out on top at first, but a quadratic regression beat it once I added yesterday's temperature, and both tree models missed the record heat-wave days because they can't predict beyond what they've seen before. For recessions, the random forest lost to simple logit models at both horizons, and at 12 months it was even worse than just using the average recession rate. From this, I'd say machine learning is worth the extra effort when there is a lot of data, many predictors that each matter a little, and nonlinear patterns we can't easily write down ourselves; when data is limited, one predictor does most of the work, or economic intuition already points to the right model and features, a simpler model is usually just as good or better.
