@@ -264,7 +264,7 @@ elec_accuracy <- function(fc) {
 elec_accuracy(elec_fc) |> knitr::kable(digits = 3)
 ```
 
-**3.3a.** Ranked by RMSE (MAE gives the same ordering), the models are: (1) **boosting** (RMSE ≈ 0.318 GW), (2) **quadratic regression** (≈ 0.337), (3) **random forest** (≈ 0.341), (4) **linear regression** (≈ 0.489), and (5) **seasonal random walk** (≈ 0.862). The three models that allow temperature to have a curved, U-shaped effect are close together, while the linear regression is far behind because a straight line cannot fit both the heating and the air-conditioning sides of the U. The seasonal random walk ignores temperature entirely and is by far the worst. In class, for total daily demand, the tree-based methods and the quadratic regression also performed similarly and far better than the linear model; the same pattern holds for peak demand, with boosting narrowly ahead.
+**3.3a.** Ranked by RMSE (MAE gives the same ordering), the models are: (1) **boosting** (RMSE ≈ 0.318 GW), (2) **quadratic regression** (≈ 0.337), (3) **random forest** (≈ 0.341), (4) **linear regression** (≈ 0.489), and (5) **seasonal random walk** (≈ 0.862). The three models that allow temperature to have a curved, U-shaped effect are close together, while the linear regression is far behind because a straight line cannot fit both the heating and the air-conditioning sides of the U. The seasonal random walk ignores temperature entirely and is by far the worst. 
 
 ```{r}
 pk <- max(elec$Peak[year(elec$Date) <= 2013])
@@ -272,7 +272,7 @@ pk
 elec_fc |> filter(Actual > pk) |> knitr::kable(digits = 2)
 ```
 
-**3.3b.** The largest peak in the 2012–2013 training data was about **8.90 GW**. In 2014, five days exceeded it: **14–17 January** (a four-day heat wave with maximum temperatures of 41–43°C) and **28 January**. On every one of these days, both tree-based models **under-forecast**: the random forest predicted only about 7.7–8.0 GW and boosting about 8.2–8.7 GW, below the previous record each time. Neither tree method forecast above 8.1 GW (forest) or 8.7 GW (boosting) on any day of 2014.
+**3.3b.** The largest peak in the 2012–2013 training data was about **8.90 GW**. In 2014, five days exceeded it: **14–17 January** (a four-day heat wave with maximum temperatures of 41–43°C) and **28 January**. On every one of these days, both tree-based models **under-forecast**: the random forest predicted only about 7.7–8.0 GW and boosting about 8.2–8.7 GW, below the previous record each time. Neither tree method forecast above 8.1 GW (forest) or 8.7 GW (boosting) on any day of 2014.The quadratic regression, by contrast, predicted about 9.2–10.9 GW on these days: it over-forecast the heat wave, but it was on the correct side of the old record every time.
 
 This follows from how trees forecast. A tree's forecast is the **average of the training outcomes that fall in a leaf**, so it can never exceed the largest value seen in the training data. A random forest averages many such trees, and boosting adds up step functions fitted to the training data, so both are effectively capped near the training range: they **cannot extrapolate**. Once temperatures go beyond the hottest days in the training sample, the trees treat a 43°C day like the hottest day they have already seen. The quadratic regression has a parabola in temperature that keeps rising, so it extrapolates (and here overshoots).
 
